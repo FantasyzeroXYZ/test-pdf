@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF阅读器与词典查询</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --accent-color: #e74c3c;
+            --light-color: #ecf0f1;
+            --dark-color: #34495e;
+            --background-color: #f9f9f9;
+            --text-color: #333;
+            --border-color: #ddd;
+            --shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--background-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            padding: 12px 20px;
+            background-color: var(--primary-color);
+            color: white;
+            box-shadow: var(--shadow);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logo h1 {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        button {
+            padding: 8px 16px;
+            background-color: var(--secondary-color);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        button:hover {
+            background-color: #2980b9;
+        }
+
+        button:disabled {
+            background-color: #95a5a6;
+            cursor: not-allowed;
+        }
+
+        .file-input-container {
+            position: relative;
+        }
+
+        .file-input-container input {
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        .file-input-container label {
+            padding: 8px 16px;
+            background-color: var(--accent-color);
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .file-input-container label:hover {
+            background-color: #c0392b;
+        }
+
+        .page-info {
+            font-size: 0.9rem;
+            color: var(--light-color);
+        }
+
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .pdf-viewer-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: #525659;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .pdf-controls {
+            padding: 10px 15px;
+            background-color: var(--dark-color);
+            color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .zoom-controls button {
+            background-color: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            padding: 5px 10px;
+        }
+
+        .zoom-controls button:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .zoom-level {
+            font-size: 0.9rem;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        #pdf-canvas-container {
+            flex: 1;
+            overflow: auto;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            position: relative;
+        }
+
+        .pdf-page {
+            position: relative;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            background: white;
+            margin-bottom: 20px;
+        }
+
+        .pdf-page canvas {
+            display: block;
+        }
+
+        .textLayer {
+            position: absolute;
+            left: 0;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            overflow: hidden;
+            opacity: 0.2;
+            line-height: 1.0;
+        }
+
+        .textLayer span {
+            color: transparent;
+            position: absolute;
+            white-space: pre;
+            cursor: text;
+            transform-origin: 0% 0%;
+        }
+
+        .textLayer ::selection {
+            background: rgba(0, 0, 255, 0.3);
+        }
+
+        .dictionary-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 320px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: var(--shadow);
+            z-index: 100;
+            display: none;
+            max-height: calc(100% - 40px);
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        .dictionary-header {
+            padding: 12px 15px;
+            background-color: var(--primary-color);
+            color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-radius: 8px 8px 0 0;
+        }
+
+        .dictionary-content {
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.2rem;
+            cursor: pointer;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 3px;
+        }
+
+        .close-btn:hover {
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .word-info {
+            margin-bottom: 15px;
+        }
+
+        .word-title {
+            font-size: 1.6rem;
+            color: var(--primary-color);
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        .phonetic {
+            color: #7f8c8d;
+            margin-bottom: 10px;
+            font-style: italic;
+        }
+
+        .meaning {
+            margin-bottom: 15px;
+        }
+
+        .part-of-speech {
+            font-weight: bold;
+            color: var(--secondary-color);
+            margin-bottom: 8px;
+            font-size: 0.95rem;
+            text-transform: capitalize;
+        }
+
+        .definition {
+            margin-left: 10px;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+        }
+
+        .example {
+            margin-left: 10px;
+            font-style: italic;
+            color: #7f8c8d;
+            font-size: 0.85rem;
+            border-left: 2px solid var(--secondary-color);
+            padding-left: 10px;
+            margin-top: 5px;
+        }
+
+        .synonyms {
+            margin-top: 15px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .synonym {
+            display: inline-block;
+            background-color: #e9ecef;
+            padding: 4px 10px;
+            border-radius: 15px;
+            margin-right: 8px;
+            margin-bottom: 8px;
+            font-size: 0.8rem;
+            color: var(--dark-color);
+        }
+
+        .toolbar {
+            position: absolute;
+            background-color: var(--dark-color);
+            border-radius: 6px;
+            padding: 8px;
+            display: none;
+            z-index: 100;
+            box-shadow: var(--shadow);
+        }
+
+        .toolbar button {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .toolbar button:hover {
+            background-color: #c0392b;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 30px 20px;
+            color: var(--secondary-color);
+        }
+
+        .loading:after {
+            content: '...';
+            animation: dots 1.5s steps(4, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { color: rgba(0,0,0,0); text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
+            40% { color: var(--secondary-color); text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
+            60% { text-shadow: .25em 0 0 var(--secondary-color), .5em 0 0 rgba(0,0,0,0); }
+            80%, 100% { text-shadow: .25em 0 0 var(--secondary-color), .5em 0 0 var(--secondary-color); }
+        }
+
+        .error {
+            text-align: center;
+            padding: 30px 20px;
+            color: var(--accent-color);
+        }
+
+        .instructions {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: var(--shadow);
+            text-align: center;
+            max-width: 500px;
+            z-index: 10;
+        }
+
+        .instructions h2 {
+            color: var(--primary-color);
+            margin-bottom: 15px;
+        }
+
+        .instructions ol {
+            text-align: left;
+            margin: 20px 0;
+            padding-left: 20px;
+        }
+
+        .instructions li {
+            margin-bottom: 10px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .error-message {
+            background-color: #ffebee;
+            color: #c62828;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 10px 0;
+            border-left: 4px solid #c62828;
+        }
+
+        @media (max-width: 768px) {
+            .dictionary-panel {
+                width: calc(100% - 40px);
+                right: 20px;
+            }
+            
+            .controls {
+                gap: 10px;
+            }
+            
+            button, .file-input-container label {
+                padding: 6px 12px;
+                font-size: 0.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <h1>PDF阅读器</h1>
+        </div>
+        <div class="controls">
+            <button id="prev-page" disabled>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M11.5 14L5.5 8L11.5 2L12.5 3L7.5 8L12.5 13L11.5 14Z"/>
+                </svg>
+                上一页
+            </button>
+            <span class="page-info">页码: <span id="page-num">1</span> / <span id="page-count">0</span></span>
+            <button id="next-page" disabled>
+                下一页
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M4.5 14L3.5 13L8.5 8L3.5 3L4.5 2L10.5 8L4.5 14Z"/>
+                </svg>
+            </button>
+            <div class="file-input-container">
+                <input type="file" id="pdf-file" accept=".pdf">
+                <label for="pdf-file">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M9,4 L9,1 L3,1 L3,11 L13,11 L13,5 L10,5 L10,4 L13,4 L14,4 L14,12 L2,12 L2,0 L10,0 L13,3 L14,4 L14,12 L13,12 L13,5 L10,2 L9,2 L9,4 Z M4,14 L12,14 L12,13 L4,13 L4,14 Z"/>
+                    </svg>
+                    打开PDF
+                </label>
+            </div>
+        </div>
+    </header>
+    
+    <div class="main-container">
+        <div class="pdf-viewer-container">
+            <div class="pdf-controls">
+                <div class="zoom-controls">
+                    <button id="zoom-out">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M2 7H14V9H2z"/>
+                        </svg>
+                    </button>
+                    <span class="zoom-level" id="zoom-level">100%</span>
+                    <button id="zoom-in">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M7 2H9V7H14V9H9V14H7V9H2V7H7z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            
+            <div id="pdf-canvas-container">
+                <div class="instructions" id="instructions">
+                    <h2>PDF阅读器与词典查询</h2>
+                    <p>打开PDF文件，选择文本后查询单词释义</p>
+                    <ol>
+                        <li>点击"打开PDF"按钮选择本地PDF文件</li>
+                        <li>使用上下页按钮浏览文档</li>
+                        <li>选择文本后点击"查询"按钮</li>
+                        <li>查看右侧的词典查询结果</li>
+                    </ol>
+                    <div class="file-input-container">
+                        <input type="file" id="pdf-file-main" accept=".pdf">
+                        <label for="pdf-file-main">选择PDF文件</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="toolbar" id="selection-toolbar">
+        <button id="lookup-btn">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M6.5 0C10.09 0 13 2.91 13 6.5C13 8.11 12.41 9.59 11.44 10.73L15.71 15L14.29 16.41L10.04 12.15C8.9 13.09 7.46 13.63 5.94 13.59C2.63 13.49 0 10.76 0 7.5C0 3.36 3.36 0 7.5 0H6.5ZM7.5 2C4.46 2 2 4.46 2 7.5C2 10.54 4.46 13 7.5 13C10.54 13 13 10.54 13 7.5C13 4.46 10.54 2 7.5 2Z"/>
+            </svg>
+            查询
+        </button>
+    </div>
+    
+    <div class="dictionary-panel" id="dictionary-panel">
+        <div class="dictionary-header">
+            <span>词典查询结果</span>
+            <button class="close-btn" id="close-dictionary">×</button>
+        </div>
+        <div class="dictionary-content" id="dictionary-content">
+            <div class="initial-state">
+                <p>选择PDF中的文本，然后点击"查询"按钮查看单词释义。</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 配置PDF.js - 使用正确的worker源
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+        
+        // 初始化变量
+        let pdfDoc = null;
+        let currentPage = 1;
+        let pageRendering = false;
+        let pageNumPending = null;
+        let scale = 1.5;
+        const canvasContainer = document.getElementById('pdf-canvas-container');
+        const toolbar = document.getElementById('selection-toolbar');
+        const lookupBtn = document.getElementById('lookup-btn');
+        const dictionaryPanel = document.getElementById('dictionary-panel');
+        const dictionaryContent = document.getElementById('dictionary-content');
+        const instructions = document.getElementById('instructions');
+        
+        // 显示错误信息
+        function showError(message) {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'error-message';
+            errorDiv.innerHTML = `<strong>错误:</strong> ${message}`;
+            canvasContainer.innerHTML = '';
+            canvasContainer.appendChild(errorDiv);
+        }
+        
+        // 渲染PDF页面
+        function renderPage(num) {
+            pageRendering = true;
+            
+            pdfDoc.getPage(num).then(function(page) {
+                const viewport = page.getViewport({ scale: scale });
+                
+                // 创建页面容器
+                const pageDiv = document.createElement('div');
+                pageDiv.className = 'pdf-page';
+                pageDiv.style.width = viewport.width + 'px';
+                pageDiv.style.height = viewport.height + 'px';
+                
+                // 创建Canvas
+                const canvas = document.createElement('canvas');
+                canvas.style.display = 'block';
+                
+                // 创建文本层容器
+                const textLayerDiv = document.createElement('div');
+                textLayerDiv.className = 'textLayer';
+                
+                // 清除容器并添加新元素
+                pageDiv.appendChild(canvas);
+                pageDiv.appendChild(textLayerDiv);
+                
+                // 清除容器并添加新页面
+                canvasContainer.innerHTML = '';
+                canvasContainer.appendChild(pageDiv);
+                
+                const ctx = canvas.getContext('2d');
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+                
+                const renderContext = {
+                    canvasContext: ctx,
+                    viewport: viewport
+                };
+                
+                const renderTask = page.render(renderContext);
+                
+                renderTask.promise.then(function() {
+                    return page.getTextContent();
+                }).then(function(textContent) {
+                    // 渲染文本层
+                    pdfjsLib.renderTextLayer({
+                        textContent: textContent,
+                        container: textLayerDiv,
+                        viewport: viewport,
+                        textDivs: []
+                    });
+                    
+                    pageRendering = false;
+                    
+                    if (pageNumPending !== null) {
+                        renderPage(pageNumPending);
+                        pageNumPending = null;
+                    }
+                    
+                    document.getElementById('page-num').textContent = num;
+                    updatePagination();
+                }).catch(function(error) {
+                    console.error('渲染文本层时出错:', error);
+                    pageRendering = false;
+                });
+            }).catch(function(error) {
+                console.error('渲染PDF页面时出错:', error);
+                showError('渲染PDF页面时出错: ' + error.message);
+                pageRendering = false;
+            });
+        }
+        
+        // 排队渲染页面
+        function queueRenderPage(num) {
+            if (pageRendering) {
+                pageNumPending = num;
+            } else {
+                renderPage(num);
+            }
+        }
+        
+        // 更新分页按钮状态
+        function updatePagination() {
+            document.getElementById('prev-page').disabled = currentPage <= 1;
+            document.getElementById('next-page').disabled = currentPage >= pdfDoc.numPages;
+        }
+        
+        // 上一页
+        function onPrevPage() {
+            if (currentPage <= 1) {
+                return;
+            }
+            currentPage--;
+            queueRenderPage(currentPage);
+        }
+        
+        // 下一页
+        function onNextPage() {
+            if (currentPage >= pdfDoc.numPages) {
+                return;
+            }
+            currentPage++;
+            queueRenderPage(currentPage);
+        }
+        
+        // 放大
+        function onZoomIn() {
+            scale += 0.25;
+            document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
+            queueRenderPage(currentPage);
+        }
+        
+        // 缩小
+        function onZoomOut() {
+            if (scale <= 0.5) return;
+            scale -= 0.25;
+            document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
+            queueRenderPage(currentPage);
+        }
+        
+        // 加载PDF文件
+        function loadPdf(file) {
+            // 验证文件类型
+            if (file.type !== 'application/pdf') {
+                showError('请选择有效的PDF文件。');
+                return;
+            }
+            
+            // 验证文件大小（限制为50MB）
+            if (file.size > 50 * 1024 * 1024) {
+                showError('文件太大，请选择小于50MB的PDF文件。');
+                return;
+            }
+            
+            const fileReader = new FileReader();
+            
+            fileReader.onload = function() {
+                try {
+                    const typedarray = new Uint8Array(this.result);
+                    
+                    // 使用PDF.js加载PDF文档
+                    const loadingTask = pdfjsLib.getDocument(typedarray);
+                    
+                    loadingTask.promise.then(function(pdfDoc_) {
+                        pdfDoc = pdfDoc_;
+                        document.getElementById('page-count').textContent = pdfDoc.numPages;
+                        currentPage = 1;
+                        
+                        // 隐藏说明
+                        instructions.classList.add('hidden');
+                        
+                        // 启用按钮
+                        document.getElementById('prev-page').disabled = false;
+                        document.getElementById('next-page').disabled = false;
+                        document.getElementById('zoom-in').disabled = false;
+                        document.getElementById('zoom-out').disabled = false;
+                        
+                        renderPage(currentPage);
+                    }).catch(function(error) {
+                        console.error('加载PDF文档时出错:', error);
+                        let errorMessage = '加载PDF文件时出错。';
+                        
+                        // 根据错误类型提供更具体的错误信息
+                        if (error.name === 'InvalidPDFException') {
+                            errorMessage = 'PDF文件无效或已损坏。请尝试使用其他PDF文件。';
+                        } else if (error.name === 'MissingPDFException') {
+                            errorMessage = 'PDF文件缺失或无法访问。';
+                        } else if (error.name === 'UnexpectedResponseException') {
+                            errorMessage = '服务器响应异常。';
+                        } else if (error.name === 'PasswordException') {
+                            errorMessage = 'PDF文件受密码保护，当前不支持加密的PDF文件。';
+                        }
+                        
+                        showError(errorMessage);
+                    });
+                } catch (error) {
+                    console.error('处理PDF文件时出错:', error);
+                    showError('处理PDF文件时出错: ' + error.message);
+                }
+            };
+            
+            fileReader.onerror = function() {
+                showError('读取文件时出错，请重试。');
+            };
+            
+            fileReader.readAsArrayBuffer(file);
+        }
+        
+        // 显示工具栏
+        function showToolbar(x, y) {
+            toolbar.style.display = 'block';
+            toolbar.style.left = (x - toolbar.offsetWidth / 2) + 'px';
+            toolbar.style.top = (y - toolbar.offsetHeight - 10) + 'px';
+        }
+        
+        // 隐藏工具栏
+        function hideToolbar() {
+            toolbar.style.display = 'none';
+        }
+        
+        // 处理文本选择
+        function handleTextSelection() {
+            const selection = window.getSelection();
+            const selectedText = selection.toString().trim();
+            
+            if (selectedText.length > 0) {
+                const range = selection.getRangeAt(0);
+                const rect = range.getBoundingClientRect();
+                
+                // 确保工具栏不会超出视口
+                let toolbarX = rect.left + rect.width / 2;
+                let toolbarY = rect.top;
+                
+                if (toolbarY < 100) {
+                    toolbarY = rect.bottom + 10;
+                }
+                
+                showToolbar(toolbarX, toolbarY);
+                
+                // 存储选中的文本
+                lookupBtn.dataset.word = selectedText;
+            } else {
+                hideToolbar();
+            }
+        }
+        
+        // 显示词典面板
+        function showDictionaryPanel() {
+            dictionaryPanel.style.display = 'block';
+        }
+        
+        // 隐藏词典面板
+        function hideDictionaryPanel() {
+            dictionaryPanel.style.display = 'none';
+        }
+        
+        // 查询单词
+        async function lookupWord(word) {
+            showDictionaryPanel();
+            dictionaryContent.innerHTML = '<div class="loading">查询中</div>';
+            
+            try {
+                const response = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+                
+                if (!response.ok) {
+                    if (response.status === 404) {
+                        throw new Error('未找到该单词的释义');
+                    } else if (response.status === 429) {
+                        throw new Error('查询频率过高，请稍后再试');
+                    } else {
+                        throw new Error('查询失败，请检查网络连接');
+                    }
+                }
+                
+                const data = await response.json();
+                displayWordData(data[0]);
+            } catch (error) {
+                dictionaryContent.innerHTML = `
+                    <div class="error">
+                        <p>${error.message}</p>
+                        <p>请尝试其他单词</p>
+                    </div>
+                `;
+            }
+        }
+        
+        // 显示单词数据
+        function displayWordData(wordData) {
+            let html = `
+                <div class="word-info">
+                    <div class="word-title">${wordData.word}</div>
+            `;
+            
+            if (wordData.phonetic) {
+                html += `<div class="phonetic">/${wordData.phonetic}/</div>`;
+            }
+            
+            // 查找音标（有时在phonetics数组中）
+            if (wordData.phonetics && wordData.phonetics.length > 0) {
+                for (let phonetic of wordData.phonetics) {
+                    if (phonetic.text) {
+                        html += `<div class="phonetic">/${phonetic.text}/</div>`;
+                        break;
+                    }
+                }
+            }
+            
+            if (wordData.meanings && wordData.meanings.length > 0) {
+                wordData.meanings.forEach(meaning => {
+                    html += `
+                        <div class="meaning">
+                            <div class="part-of-speech">${meaning.partOfSpeech}</div>
+                    `;
+                    
+                    if (meaning.definitions && meaning.definitions.length > 0) {
+                        meaning.definitions.forEach((def, index) => {
+                            if (index < 3) { // 只显示前3个定义
+                                html += `
+                                    <div class="definition">${index + 1}. ${def.definition}</div>
+                                `;
+                                
+                                if (def.example) {
+                                    html += `<div class="example">${def.example}</div>`;
+                                }
+                            }
+                        });
+                    }
+                    
+                    html += `</div>`;
+                });
+            } else {
+                html += `<div class="meaning">未找到该单词的释义。</div>`;
+            }
+            
+            // 显示同义词（如果有）
+            const synonyms = [];
+            if (wordData.meanings) {
+                wordData.meanings.forEach(meaning => {
+                    if (meaning.synonyms && meaning.synonyms.length > 0) {
+                        synonyms.push(...meaning.synonyms.slice(0, 5)); // 最多显示5个同义词
+                    }
+                });
+            }
+            
+            if (synonyms.length > 0) {
+                html += `<div class="synonyms">`;
+                html += `<strong>同义词:</strong><br>`;
+                synonyms.forEach(synonym => {
+                    html += `<span class="synonym">${synonym}</span>`;
+                });
+                html += `</div>`;
+            }
+            
+            html += `</div>`;
+            dictionaryContent.innerHTML = html;
+        }
+        
+        // 事件监听器
+        document.addEventListener('DOMContentLoaded', function() {
+            // 文件选择事件
+            document.getElementById('pdf-file').addEventListener('change', function(e) {
+                if (e.target.files.length > 0) {
+                    loadPdf(e.target.files[0]);
+                }
+            });
+            
+            document.getElementById('pdf-file-main').addEventListener('change', function(e) {
+                if (e.target.files.length > 0) {
+                    loadPdf(e.target.files[0]);
+                }
+            });
+            
+            // 按钮事件
+            document.getElementById('prev-page').addEventListener('click', onPrevPage);
+            document.getElementById('next-page').addEventListener('click', onNextPage);
+            document.getElementById('zoom-in').addEventListener('click', onZoomIn);
+            document.getElementById('zoom-out').addEventListener('click', onZoomOut);
+            
+            // 选择文本事件
+            document.addEventListener('mouseup', handleTextSelection);
+            document.addEventListener('mousedown', hideToolbar);
+            
+            // 查询按钮事件
+            lookupBtn.addEventListener('click', function() {
+                const word = this.dataset.word;
+                if (word) {
+                    lookupWord(word);
+                    hideToolbar();
+                    
+                    // 清除选择
+                    window.getSelection().removeAllRanges();
+                }
+            });
+            
+            // 关闭词典面板
+            document.getElementById('close-dictionary').addEventListener('click', hideDictionaryPanel);
+            
+            // 点击页面其他地方关闭词典面板
+            document.addEventListener('click', function(e) {
+                if (!dictionaryPanel.contains(e.target) && e.target.id !== 'lookup-btn') {
+                    hideDictionaryPanel();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
